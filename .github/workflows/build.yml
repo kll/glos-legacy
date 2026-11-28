@@ -33,6 +33,7 @@ jobs:
           - recipe-bazzite-dx-cosmic-stable.yml
           - recipe-bazzite-dx-latest.yml
           - recipe-bazzite-dx-nvidia-latest.yml
+          - recipe-fedora-cosmic.yml
           - recipe-ucore.yml
           - recipe-ucore-hci.yml
     steps:
@@ -61,6 +62,7 @@ jobs:
       matrix:
         recipe:
           - recipe-bill.yml
+          - recipe-fedora-cosmic-dx.yml
           - recipe-homer.yml
           - recipe-mario.yml
           - recipe-riker.yml

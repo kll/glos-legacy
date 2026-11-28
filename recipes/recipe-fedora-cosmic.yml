@@ -1,0 +1,64 @@
+---
+# yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
+# image will be published to ghcr.io/<user>/<name>
+name: glos-fedora-cosmic
+# description will be included in the image's metadata
+description: Customized Fedora COSMIC Atomic base image with Homebrew, blujust/ujust, Tailscale, and SSH.
+# custom tags on the recipe's final image
+alt-tags:
+  - latest
+
+# Thin daily BlueBuild base image wrapping quay.io/fedora-ostree-desktops/cosmic-atomic
+# (includes podman, distrobox, just/blujust, and bootc-fetch-apply-updates.timer).
+base-image: ghcr.io/blue-build/base-images/fedora-cosmic
+image-version: latest
+
+modules:
+  - type: files
+    files:
+      - source: system
+        destination: /
+
+  - from-file: common-cli.yml
+
+  - from-file: common-mdns.yml
+
+  - from-file: common-ghostty.yml
+
+  - from-file: common-google-chrome.yml
+
+  - type: dnf
+    repos:
+      files:
+        - https://pkgs.tailscale.com/stable/fedora/tailscale.repo
+    install:
+      packages:
+        - tailscale
+
+  # Enable SSH (openssh-server is already in the base) and Tailscale for remote access.
+  # Also enable oo7-daemon globally for user sessions (Fedora 45 ships it disabled by default).
+  - type: systemd
+    system:
+      enabled:
+        - sshd.service
+        - tailscaled.service
+    user:
+      enabled:
+        - oo7-daemon.service
+
+  # Append personal COSMIC floating-window exceptions and alias ujust -> blujust
+  # for muscle memory alongside uBlue-based machines.
+  - type: script
+    scripts:
+      - cosmic-tiling-exceptions.sh
+    snippets:
+      - "ln -sf /usr/bin/blujust /usr/bin/ujust"
+
+  # Homebrew (Linuxbrew) with systemd auto-update timers.
+  - type: brew
+    nofile-limits: true
+    brew-analytics: false
+
+  - from-file: common-flatpaks.yml
+
+  - type: signing
