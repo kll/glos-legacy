@@ -25,3 +25,10 @@ modules:
     user:
       enabled:
         - oo7-daemon.service
+
+  # Append personal floating-window exceptions (e.g. Bitwarden browser extension
+  # popout) to cosmic-comp's shipped tiling_exception_defaults so they apply to
+  # all users without colliding with user-level tiling_exception_custom rules.
+  - type: script
+    scripts:
+      - cosmic-tiling-exceptions.sh
