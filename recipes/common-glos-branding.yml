@@ -1,0 +1,19 @@
+modules:
+  # Gelatinous OS mascot branding:
+  # - Desktop / COSMIC Settings icon (glos-logo in hicolor)
+  # - Plymouth boot watermark (/usr/share/plymouth/themes/spinner/watermark.png;
+  #   requires a subsequent `type: initramfs` step in the recipe so dracut bakes it in)
+  # - System-wide fastfetch config using a truecolor Unicode slime logo
+  - type: dnf
+    install:
+      packages:
+        - fastfetch
+
+  - type: files
+    files:
+      - source: glos-branding
+        destination: /
+
+  - type: script
+    snippets:
+      - "if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -f /usr/share/icons/hicolor || true; fi"

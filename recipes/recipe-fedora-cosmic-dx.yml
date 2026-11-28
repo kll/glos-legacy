@@ -35,3 +35,9 @@ modules:
     user:
       enabled:
         - podman.socket
+
+  - type: os-release
+    properties:
+      PRETTY_NAME: "Gelatinous OS (COSMIC DX)"
+      VARIANT: "COSMIC DX"
+      VARIANT_ID: "cosmic-dx"

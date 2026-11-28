@@ -61,4 +61,22 @@ modules:
 
   - from-file: common-flatpaks.yml
 
+  # Gelatinous OS mascot (icons, Plymouth watermark, fastfetch) and OS identity
+  # (used by GRUB/OSTree boot entries, fastfetch, and COSMIC Settings).
+  # Keep ID="fedora" intact so Fedora-aware tools and repos continue to work.
+  - from-file: common-glos-branding.yml
+
+  - type: os-release
+    properties:
+      NAME: "Gelatinous OS"
+      PRETTY_NAME: "Gelatinous OS (COSMIC)"
+      VARIANT: "COSMIC"
+      VARIANT_ID: "cosmic"
+      LOGO: "glos-logo"
+      DEFAULT_HOSTNAME: "glos"
+      HOME_URL: "https://github.com/kll/glos"
+
+  # Regenerate initramfs so Plymouth's updated watermark.png is baked into boot.
+  - type: initramfs
+
   - type: signing
