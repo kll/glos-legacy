@@ -76,6 +76,11 @@ modules:
       DEFAULT_HOSTNAME: "glos"
       HOME_URL: "https://github.com/kll/glos"
 
+  # Append the UTC build date (YYYY-MM-DD) to PRETTY_NAME and update OSTREE_VERSION.
+  - type: script
+    scripts:
+      - stamp-os-release-date.sh
+
   # Regenerate initramfs so Plymouth's updated watermark.png is baked into boot.
   - type: initramfs
 

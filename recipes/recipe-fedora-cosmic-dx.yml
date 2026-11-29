@@ -41,3 +41,8 @@ modules:
       PRETTY_NAME: "Gelatinous OS (COSMIC DX)"
       VARIANT: "COSMIC DX"
       VARIANT_ID: "cosmic-dx"
+
+  # Append the UTC build date (YYYY-MM-DD) to PRETTY_NAME and update OSTREE_VERSION.
+  - type: script
+    scripts:
+      - stamp-os-release-date.sh
