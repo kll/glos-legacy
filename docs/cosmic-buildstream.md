@@ -1,12 +1,19 @@
 # COSMIC on a Dakota-style source-built base
 
 Research notes and a proposed shape for a distroless, source-built bootc image
-with the COSMIC desktop, modeled on Project Bluefin's **Dakota**. Nothing here
-is built yet. This would live in its own repository; this repo builds Fedora-based
-images with BlueBuild and is not the right tool for it (see
-[Why not BlueBuild](#why-not-bluebuild)).
+with the COSMIC desktop, modeled on Project Bluefin's **Dakota**
+(Dakotaraptor). Nothing here is built yet. This would live in its own
+repository; this repo builds Fedora-based images with BlueBuild and is not the
+right tool for it (see [Why not BlueBuild](#why-not-bluebuild)).
 
 Research date: 2026-11-21. Version pins and status below go stale quickly.
+
+> [!NOTE]
+> **Superseded as primary direction (2026-11-28):** See
+> [cosmic-hummingbird.md](cosmic-hummingbird.md) for the **Utahraptor / Fedora
+> Hummingbird** approach (`Containerfile` + OCI RPM factory + SELinux
+> Enforcing), which is now the preferred example to follow. These Dakota /
+> BuildStream notes are kept as a secondary reference and comparison.
 
 ## Goal
 
