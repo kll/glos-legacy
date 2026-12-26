@@ -29,3 +29,11 @@ modules:
         - podman-compose
         - zed
         - https://zoom.us/client/latest/zoom_x86_64.rpm
+
+  # Patch nvidia-modeset DisplayPort GroupImpl::members use-after-free on KVM
+  # hotplug (RIP 0x0 in ensureMstNodesPoweredUp) and bake it into initramfs.
+  - type: script
+    scripts:
+      - build-nvidia-modeset-dp-fix.sh
+
+  - type: initramfs

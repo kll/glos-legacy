@@ -1,0 +1,193 @@
+diff --git a/src/common/displayport/inc/dp_connectorimpl.h b/src/common/displayport/inc/dp_connectorimpl.h
+index 2f908d0..81e397b 100644
+--- a/src/common/displayport/inc/dp_connectorimpl.h
++++ b/src/common/displayport/inc/dp_connectorimpl.h
+@@ -692,6 +692,7 @@ namespace DisplayPort
+             unsigned depth) ;
+ 
+         void ensureMstNodesPoweredUp(Group * target);
++        void cleanupDeviceBeforeDelete(DeviceImpl * dev);
+         virtual void readRemoteHdcpCaps();
+         virtual void notifyAttachEnd(bool modesetCancelled);
+         virtual void notifyDetachBegin(Group * target);
+diff --git a/src/common/displayport/src/dp_connectorimpl.cpp b/src/common/displayport/src/dp_connectorimpl.cpp
+index 988c9c3..4cad72b 100644
+--- a/src/common/displayport/src/dp_connectorimpl.cpp
++++ b/src/common/displayport/src/dp_connectorimpl.cpp
+@@ -3460,28 +3460,7 @@ void ConnectorImpl::fireEventsInternal()
+             NV_DPTRACE_WARNING(LOST_DEVICE, dev->address.size(), addrBuffer[0], addrBuffer[1],
+                                    addrBuffer[2], addrBuffer[3]);
+             sink->lostDevice(dev);
+-#if defined(DEBUG)
+-            // Assert that this device is not contained in any groups.
+-            List* groupLists[] = {
+-                &activeGroups,
+-                &inactiveGroups
+-            };
+-
+-            for (unsigned i = 0; i < sizeof(groupLists) / sizeof(groupLists[0]); i++)
+-            {
+-                List *groupList = groupLists[i];
+-                for (ListElement *e = groupList->begin(); e != groupList->end(); e = e->next)
+-                {
+-                    GroupImpl *g = (GroupImpl *)e;
+-                    DP_ASSERT(!g->contains(dev));
+-                }
+-            }
+-#endif
+-            // Remove device from dscEnabledDevices list before deletion to prevent dangling pointer
+-            if (dscEnabledDevices.contains(dev))
+-            {
+-                dscEnabledDevices.remove(dev);
+-            }
++            cleanupDeviceBeforeDelete(dev);
+             delete dev;
+ 
+             // Now that the device is deleted, update the DP Tunnel BW allocation
+@@ -3610,6 +3589,7 @@ void ConnectorImpl::fireEventsInternal()
+                     DP_PRINTF(DP_WARNING, "DPCONN> Lost device %p", _device);
+                     sink->lostDevice(_device);
+                     DP_ASSERT(!_device->activeGroup && "DD didn't remove panel from group");
++                    cleanupDeviceBeforeDelete(_device);
+                     delete _device;
+                 }
+             }
+@@ -10432,6 +10412,48 @@ void PendingPowerUpPhyMessage::messageCompleted
+     delete this;
+ }
+ 
++void ConnectorImpl::cleanupDeviceBeforeDelete(DeviceImpl * dev)
++{
++    //
++    // Ensure the device is not still referenced by any group (active or
++    // inactive) before deleting it, preventing dangling pointers in
++    // GroupImpl::members if a device was inserted into an unattached group
++    // (where activeGroup remained NULL) and not removed during lostDevice().
++    //
++    List * groupLists[] = {
++        &activeGroups,
++        &inactiveGroups
++    };
++
++    for (unsigned i = 0; i < sizeof(groupLists) / sizeof(groupLists[0]); i++)
++    {
++        List * groupList = groupLists[i];
++        for (ListElement * e = groupList->begin(); e != groupList->end(); e = e->next)
++        {
++            GroupImpl * g = (GroupImpl *)e;
++            while (g->contains(dev))
++            {
++                DP_PRINTF(DP_ERROR,
++                          "DPCONN> Device %p still in group %p before deletion; removing",
++                          dev, g);
++                DP_ASSERT(!g->contains(dev));
++                g->remove(dev);
++            }
++        }
++    }
++
++    // Remove device from dscEnabledDevices list before deletion to prevent dangling pointer
++    if (dscEnabledDevices.contains(dev))
++    {
++        dscEnabledDevices.remove(dev);
++    }
++
++    if (lastDeviceSetForVbios == dev)
++    {
++        lastDeviceSetForVbios = NULL;
++    }
++}
++
+ void ConnectorImpl::ensureMstNodesPoweredUp(Group * target)
+ {
+     if (!target)
+diff --git a/src/common/displayport/src/dp_groupimpl.cpp b/src/common/displayport/src/dp_groupimpl.cpp
+index 78b236a..671a75d 100644
+--- a/src/common/displayport/src/dp_groupimpl.cpp
++++ b/src/common/displayport/src/dp_groupimpl.cpp
+@@ -154,7 +154,10 @@ void GroupImpl::insert(Device * dev)
+         di->activeGroup = this;
+     }
+ 
+-    members.insertFront(di);
++    if (!members.contains(di))
++    {
++        members.insertFront(di);
++    }
+ 
+     NvBool bIs128b132bChannelCoding = false;
+ 
+diff --git a/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.cpp b/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.cpp
+index 21f5252..998d2e2 100644
+--- a/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.cpp
++++ b/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.cpp
+@@ -439,6 +439,43 @@ void ConnectorEventSink::lostDevice(DisplayPort::Device *device)
+         device->getOwningGroup()->remove(device);
+     }
+ 
++    //
++    // device->getOwningGroup() only returns activeGroup, which is NULL if the
++    // device was inserted into a per-head group while headAttached was false
++    // (e.g. if notifyAttachBegin() returned early before notifyAttachEnd()).
++    // Remove the device from any per-head group that still references it before
++    // DPLib deletes it.
++    //
++    if (pConnectorEvo->pDpLibConnector) {
++        const NVDPLibConnectorRec *pDpLibConnector =
++            pConnectorEvo->pDpLibConnector;
++        const NVDevEvoRec *pDevEvo = pConnectorEvo->pDispEvo->pDevEvo;
++        for (NvU32 head = 0; head < pDevEvo->numHeads; head++) {
++            DisplayPort::Group *pGroup = pDpLibConnector->pGroup[head];
++            if (!pGroup) {
++                continue;
++            }
++            bool found;
++            do {
++                found = false;
++                for (DisplayPort::Device *d = pGroup->enumDevices(0);
++                     d != NULL;
++                     d = pGroup->enumDevices(d)) {
++                    if (d == device) {
++                        nvEvoLogDisp(
++                            pConnectorEvo->pDispEvo, EVO_LOG_WARN,
++                            "%s-%d: Removing orphaned DisplayPort device from head %u group during lostDevice()",
++                            NvKmsConnectorTypeString(pConnectorEvo->type),
++                            pConnectorEvo->typeIndex, head);
++                        pGroup->remove(device);
++                        found = true;
++                        break;
++                    }
++                }
++            } while (found);
++        }
++    }
++
+     if (pDpLibDevice->isPlugged) {
+         pDpLibDevice->isPlugged = FALSE;
+         nvSendDpyEventEvo(pDpyEvo, NVKMS_EVENT_TYPE_DPY_CHANGED);
+diff --git a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/dp/nvdp-connector.cpp
+index 624c504..d66fdae 100644
+--- a/src/nvidia-modeset/src/dp/nvdp-connector.cpp
++++ b/src/nvidia-modeset/src/dp/nvdp-connector.cpp
+@@ -823,17 +823,11 @@ static void DPDetachBeginOneHead(NVDPLibConnectorPtr pDpLibConnector,
+ static void DPDetachEndOneHead(NVDPLibConnectorPtr pDpLibConnector, const NvU32 head)
+ {
+     if (!pDpLibConnector->headInFirmware) {
+-        const NVConnectorEvoRec *pConnectorEvo =
+-                                 pDpLibConnector->pConnectorEvo;
+-        const NVDispEvoRec *pDispEvo = pConnectorEvo->pDispEvo;
+-        const NVDpyEvoRec *pDpyEvo;
+-
+-
+         /* Empty inactive group */
+-        FOR_ALL_EVO_DPYS(pDpyEvo, pDpLibConnector->dpyIdList[head], pDispEvo) {
+-            if (pDpyEvo->dp.pDpLibDevice) {
+-                pDpLibConnector->pGroup[head]->remove(
+-                        pDpyEvo->dp.pDpLibDevice->device);
++        if (pDpLibConnector->pGroup[head]) {
++            while (DisplayPort::Device *dev =
++                       pDpLibConnector->pGroup[head]->enumDevices(0)) {
++                pDpLibConnector->pGroup[head]->remove(dev);
+             }
+         }
+         pDpLibConnector->dpyIdList[head] = nvEmptyDpyIdList();
