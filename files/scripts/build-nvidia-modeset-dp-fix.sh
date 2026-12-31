@@ -100,8 +100,8 @@ if ! grep -Fq 'cleanupDeviceBeforeDelete' "${BUILD_ROOT}/symbols.txt"; then
 fi
 
 strings "${BUILT_KO}" > "${BUILD_ROOT}/strings.txt"
-if ! grep -Fq 'Removing orphaned DisplayPort device' "${BUILD_ROOT}/strings.txt"; then
-  echo "Built nvidia-modeset.ko does not contain expected NVKMS patch string" >&2
+if ! grep -Fq 'still in group %p before deletion' "${BUILD_ROOT}/strings.txt"; then
+  echo "Built nvidia-modeset.ko does not contain expected patch diagnostic string" >&2
   exit 1
 fi
 

@@ -11,7 +11,7 @@ index 2f908d0..81e397b 100644
          virtual void notifyAttachEnd(bool modesetCancelled);
          virtual void notifyDetachBegin(Group * target);
 diff --git a/src/common/displayport/src/dp_connectorimpl.cpp b/src/common/displayport/src/dp_connectorimpl.cpp
-index 988c9c3..4cad72b 100644
+index 988c9c3..66bb353 100644
 --- a/src/common/displayport/src/dp_connectorimpl.cpp
 +++ b/src/common/displayport/src/dp_connectorimpl.cpp
 @@ -3460,28 +3460,7 @@ void ConnectorImpl::fireEventsInternal()
@@ -80,7 +80,7 @@ index 988c9c3..4cad72b 100644
 +                DP_PRINTF(DP_ERROR,
 +                          "DPCONN> Device %p still in group %p before deletion; removing",
 +                          dev, g);
-+                DP_ASSERT(!g->contains(dev));
++                DP_ASSERT(0 && "DD didn't remove device from group before deletion");
 +                g->remove(dev);
 +            }
 +        }
@@ -102,26 +102,36 @@ index 988c9c3..4cad72b 100644
  {
      if (!target)
 diff --git a/src/common/displayport/src/dp_groupimpl.cpp b/src/common/displayport/src/dp_groupimpl.cpp
-index 78b236a..671a75d 100644
+index 78b236a..e5db70b 100644
 --- a/src/common/displayport/src/dp_groupimpl.cpp
 +++ b/src/common/displayport/src/dp_groupimpl.cpp
-@@ -154,7 +154,10 @@ void GroupImpl::insert(Device * dev)
+@@ -154,7 +154,11 @@ void GroupImpl::insert(Device * dev)
          di->activeGroup = this;
      }
  
 -    members.insertFront(di);
-+    if (!members.contains(di))
++    bool alreadyMember = members.contains(di);
++    if (!alreadyMember)
 +    {
 +        members.insertFront(di);
 +    }
  
      NvBool bIs128b132bChannelCoding = false;
  
+@@ -163,7 +167,7 @@ void GroupImpl::insert(Device * dev)
+ 
+     // Is HDCP on for this group?
+     //  YES? Disable HDCP (ECF)
+-    if (this->hdcpEnabled)
++    if (!alreadyMember && this->hdcpEnabled)
+     {
+         NvU64 ecf = 0x0;
+         NvU64 countOnes = 0x0;
 diff --git a/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.cpp b/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.cpp
-index 21f5252..998d2e2 100644
+index 21f5252..49845df 100644
 --- a/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.cpp
 +++ b/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.cpp
-@@ -439,6 +439,43 @@ void ConnectorEventSink::lostDevice(DisplayPort::Device *device)
+@@ -439,6 +439,38 @@ void ConnectorEventSink::lostDevice(DisplayPort::Device *device)
          device->getOwningGroup()->remove(device);
      }
  
@@ -132,11 +142,11 @@ index 21f5252..998d2e2 100644
 +    // Remove the device from any per-head group that still references it before
 +    // DPLib deletes it.
 +    //
-+    if (pConnectorEvo->pDpLibConnector) {
++    if (pConnectorEvo->pDpLibConnector &&
++        pConnectorEvo->pDpLibConnector->isActive) {
 +        const NVDPLibConnectorRec *pDpLibConnector =
 +            pConnectorEvo->pDpLibConnector;
-+        const NVDevEvoRec *pDevEvo = pConnectorEvo->pDispEvo->pDevEvo;
-+        for (NvU32 head = 0; head < pDevEvo->numHeads; head++) {
++        for (NvU32 head = 0; head < ARRAY_LEN(pDpLibConnector->pGroup); head++) {
 +            DisplayPort::Group *pGroup = pDpLibConnector->pGroup[head];
 +            if (!pGroup) {
 +                continue;
@@ -148,11 +158,6 @@ index 21f5252..998d2e2 100644
 +                     d != NULL;
 +                     d = pGroup->enumDevices(d)) {
 +                    if (d == device) {
-+                        nvEvoLogDisp(
-+                            pConnectorEvo->pDispEvo, EVO_LOG_WARN,
-+                            "%s-%d: Removing orphaned DisplayPort device from head %u group during lostDevice()",
-+                            NvKmsConnectorTypeString(pConnectorEvo->type),
-+                            pConnectorEvo->typeIndex, head);
 +                        pGroup->remove(device);
 +                        found = true;
 +                        break;
@@ -166,7 +171,7 @@ index 21f5252..998d2e2 100644
          pDpLibDevice->isPlugged = FALSE;
          nvSendDpyEventEvo(pDpyEvo, NVKMS_EVENT_TYPE_DPY_CHANGED);
 diff --git a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/dp/nvdp-connector.cpp
-index 624c504..d66fdae 100644
+index 624c504..6e9a3cf 100644
 --- a/src/nvidia-modeset/src/dp/nvdp-connector.cpp
 +++ b/src/nvidia-modeset/src/dp/nvdp-connector.cpp
 @@ -823,17 +823,11 @@ static void DPDetachBeginOneHead(NVDPLibConnectorPtr pDpLibConnector,
@@ -191,3 +196,24 @@ index 624c504..d66fdae 100644
              }
          }
          pDpLibConnector->dpyIdList[head] = nvEmptyDpyIdList();
+@@ -981,7 +975,11 @@ void nvDPPause(NVDPLibConnectorPtr pNVDpLibConnector)
+ 
+     /* Before pausing DpLib, destroy group and clear head bitmask */
+     for (NvU32 head = 0; head < ARRAY_LEN(pNVDpLibConnector->pGroup); head++) {
+-        pNVDpLibConnector->pGroup[head]->destroy();
++        if (pNVDpLibConnector->pGroup[head]) {
++            pNVDpLibConnector->pGroup[head]->destroy();
++            pNVDpLibConnector->pGroup[head] = NULL;
++        }
++        pNVDpLibConnector->dpyIdList[head] = nvEmptyDpyIdList();
+     }
+     pNVDpLibConnector->headMask = 0x0;
+ 
+@@ -1100,6 +1098,7 @@ NvBool nvDPResume(NVDPLibConnectorPtr pNVDpLibConnector, NvBool plugged)
+         if (pNVDpLibConnector->pGroup[head] == NULL) {
+             for (NvU32 i = 0; i < head; i++) {
+                 pNVDpLibConnector->pGroup[i]->destroy();
++                pNVDpLibConnector->pGroup[i] = NULL;
+             }
+             goto failed;
+         }
